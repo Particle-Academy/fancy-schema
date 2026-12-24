@@ -20,8 +20,13 @@ npm test        # node --import tsx --test test/*.test.ts
 ## Tests
 
 Tests live in `test/` (`validate.test.ts`, `object-keywords.test.ts`,
-`prism-corpus.test.ts`, fixtures in `test/fixtures/`). One test fails if an
+`prism-corpus.test.ts`, `keyword-cases.test.ts`, fixtures in `test/fixtures/`). One test fails if an
 unresolvable `$ref` ever becomes lenient; keep it.
+
+The PHP twin (`particle-academy/fancy-schema`) reads both fixtures in place, at a
+pinned ref. In `keyword-cases.json`, write each `expect` by hand from the
+specification, and do not reformat the file through a JSON library: that rounds
+its integers past 2^53.
 
 ## Changelog
 

@@ -13,6 +13,10 @@ upgrading.
 
 ### Changed
 
+- **Tests:** `test/fixtures/keyword-cases.json` added: cases for `anyOf`,
+  `exclusiveMinimum`, `exclusiveMaximum` and `x-` keys, shared with the PHP twin,
+  with answers written by hand from the specification. Rows where this package
+  answers differently are marked `known.js`. No code changed; nothing to do.
 - **CI: the lab-certificate gate verifies against the lab's rotated key list.**
   The lab's first signing key is retired: certificates it already issued still
   verify, and nothing new it signs ever can. Consumers do nothing.
