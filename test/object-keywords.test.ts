@@ -158,31 +158,27 @@ test("those patterns still MATCH correctly once compiled", () => {
   bad({ pattern: "\\-" }, "ab");
 });
 
-test("a genuinely invalid pattern is reported, not thrown", () => {
-  // `(` is unclosed in any flavour. A schema author gets an error naming the
-  // keyword rather than a SyntaxError escaping from validate().
-  assert.doesNotThrow(() => validate({ pattern: "(" }, "x"));
-  const [e] = bad({ pattern: "(" }, "x");
-  assert.equal(e.keyword, "pattern");
-  assert.match(e.message, /not a valid/i);
+/*
+ * `(` is unclosed in any flavour. Up to 0.2.1 this was an error on each document
+ * whose string reached it, which `not` turned into a pass and a number never saw.
+ * It is refused now, by the package's own error, which names the keyword: never a
+ * bare SyntaxError.
+ */
+test("a genuinely invalid pattern refuses the schema, naming the keyword", () => {
+  for (const document of ["x", 1]) {
+    assert.throws(() => validate({ pattern: "(" }, document), {
+      name: "SchemaError",
+      pointer: "#/pattern",
+      message: /not a valid ECMA-262/,
+    });
+  }
 });
 
-test("an invalid patternProperties key is reported, not thrown", () => {
-  assert.doesNotThrow(() => validate({ patternProperties: { "(": true } }, { a: 1 }));
-  const [e] = bad({ patternProperties: { "(": true } }, { a: 1 });
-  assert.equal(e.keyword, "patternProperties");
-  assert.match(e.message, /not a valid/i);
-});
-
-test("an unmatchable patternProperties key does not silently open additionalProperties", () => {
-  // If a pattern cannot compile we report it — and we must NOT then treat every
-  // key as matched, which would convert a schema error into a validation hole.
-  const r = validate(
-    {
-      patternProperties: { "(": true },
-      additionalProperties: false,
-    },
-    { anything: 1 },
-  );
-  assert.equal(r.valid, false);
+test("an invalid patternProperties key refuses the schema, naming the key", () => {
+  // Never "matches everything" either: that would open `additionalProperties`.
+  assert.throws(() => validate({ patternProperties: { "(": true }, additionalProperties: false }, {}), {
+    name: "SchemaError",
+    pointer: "#/patternProperties/(",
+    message: /not a valid ECMA-262/,
+  });
 });

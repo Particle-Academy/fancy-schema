@@ -11,12 +11,71 @@ upgrading.
 
 ## [Unreleased]
 
+This release makes the validator fail closed. A well-formed schema compiles and
+judges ordinary JSON documents as it did, except where listed under BREAKING.
+
 ### Changed
 
-- **Tests:** `test/fixtures/keyword-cases.json` added: cases for `anyOf`,
-  `exclusiveMinimum`, `exclusiveMaximum` and `x-` keys, shared with the PHP twin,
-  with answers written by hand from the specification. Rows where this package
-  answers differently are marked `known.js`. No code changed; nothing to do.
+- **BREAKING: a schema with a malformed keyword value is refused.** `compile()`
+  and `validate()` throw `SchemaError`, whose `problems` list every malformed value
+  with its pointer. Such a keyword used to be coerced, skipped or crash with a
+  `TypeError`, so `{"minimum": 5, "exclusiveMinimum": true}` accepted 5. **What to
+  do:** nothing if your schemas are valid 2020-12. Otherwise fix what the message
+  names, and catch `SchemaError` if your schemas come from users. Now refused:
+  - a schema that is not a plain object or a boolean: `null`, a string, an array,
+    a `Map`, a class instance, or an object that inherits its keywords. This
+    includes a `$ref` that points at such a value;
+  - `type` that is not a known name or a non-empty list of them without repeats.
+    Write `"string"` for `["string", "string"]`;
+  - `required` that is not a list of distinct strings. Remove the repeats;
+  - `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` or `multipleOf`
+    that is not a finite number. For the draft-4 `"exclusiveMinimum": true`, write
+    the bound itself: `{"exclusiveMinimum": 5}`. For `maximum: Infinity`, leave the
+    keyword out. `multipleOf` must also be greater than 0;
+  - `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or
+    `maxProperties` that is not a non-negative integer (`2.0` is one);
+  - `uniqueItems` that is not a boolean;
+  - `pattern`, or a `patternProperties` key, that is not a valid regular
+    expression. This was an error on each document that reached it;
+  - `items` as a list, the draft-07 tuple form;
+  - `allOf`, `anyOf` or `oneOf` that is empty or not a list;
+  - `enum` that is not a list, and `const` or `enum` holding something JSON cannot
+    (`undefined`, `NaN`, a `Date`, more than 1000 levels);
+  - `properties`, `patternProperties` or `$defs` that is not an object of schemas,
+    including `$defs` nothing refers to;
+  - `$ref`, `$schema` or `$id` that is not a string.
+- **BREAKING: an evaluation has a budget.** A document that needs more than
+  `maxSteps` subschema evaluations (default 1,000,000) is invalid, with the code
+  `evaluation_budget_exceeded`. **What to do:** nothing, unless you validate
+  documents with hundreds of thousands of values. Then raise it:
+  `compile(schema, { maxSteps: 10_000_000 })`.
+- **BREAKING: `compile` takes a second argument,** so `schemas.map(compile)` passes
+  it an index and throws. Write `schemas.map((s) => compile(s))`.
+- **BREAKING: two equal numbers past 2^53 no longer count as known to be equal.**
+  `JSON.parse` reads 9007199254740993 as 9007199254740992, so a document number
+  equal to a bound, `const`, `enum` value or another unique item may have been
+  written differently. The document is invalid, with the code `number_not_exact`.
+  `multipleOf` on such a number is undecidable too, unless every integer is a
+  multiple of the step (1, 0.5, 0.1).
+  Numbers that parse as different are still compared, and bounds past 2^53 still
+  compile. **What to do:** carry such values, 64-bit ids above all, as strings.
+- **BREAKING: a value JSON cannot hold is invalid wherever a schema looks at it**
+  (`NaN`, `Infinity`, `undefined`, a bigint, a function, a symbol), with the code
+  `not_json_value`. `NaN` used to pass every bound. `1e400` in JSON text is read as
+  `Infinity`, so it is invalid too. A `required` property set to `undefined` is
+  missing. **What to do:** leave a key out instead of setting it to `undefined`.
+- **BREAKING: `multipleOf` no longer forgives a remainder up to 1e-9.** `1e-10` was
+  accepted as a multiple of 1. It now forgives only the rounding of the division,
+  so `0.1 + 0.2` is still a multiple of 0.1. **What to do:** round a long
+  floating-point sum before validating it.
+- **A schema is copied when it is compiled.** Changing the object afterwards does not
+  change the validator; compile it again.
+- **`uniqueItems` reports each duplicate once,** against the first equal item, not
+  once per pair. It is linear now: 60,000 items took 10 s and take under 0.1 s.
+- **Tests:** `test/fixtures/keyword-cases.json` has cases for malformed values, the
+  inclusive bounds, `const` and `enum` past 2^53, and `x-` keys, shared with the PHP
+  twin, with answers written by hand from the specification. Rows where this
+  package answers differently are marked `known.js`. Nothing to do.
 - **CI: the lab-certificate gate verifies against the lab's rotated key list.**
   The lab's first signing key is retired: certificates it already issued still
   verify, and nothing new it signs ever can. Consumers do nothing.
@@ -28,8 +87,26 @@ upgrading.
 - **Docs:** `AGENTS.md` added: the guide to using this package (install, how to find it on the Fancy MCP catalog server once it is listed, API essentials, traps), and it ships in the package. `CONTRIBUTING.md` added for the contributor notes, with `CLAUDE.md` as a symlink to it. The README points to the MCP server and to `AGENTS.md`. No code changed; nothing to do.
 - CI: re-pin org third-party allowlist to 2614224
 
+### Added
+
+- **`Limits`**, the optional last argument of `compile` and `validate`: `maxSteps`
+  (1,000,000) and `maxEvaluationDepth` (256, the depth that was fixed before). The
+  names and defaults are the PHP twin's. An unknown or non-positive limit throws.
+- **`SchemaError`**, with `reason`, `pointer` and `problems`.
+- **`code` on a `ValidationError`**, only when the evaluation stopped before it had an
+  answer: `evaluation_budget_exceeded`, `max_depth_exceeded`, `not_json_value`,
+  `number_not_exact` or `unresolvable_ref`.
+
 ### Fixed
 
+- **BREAKING: an evaluation that could not finish was read as "did not match" inside `not`,
+  `anyOf`, `oneOf` and `if`,** so `{"not": {"$ref": "#/$defs/missing"}}` accepted
+  every document, and so did a document nested past the depth limit under `not`.
+  Both are invalid now, wherever they happen, and also where a later `anyOf` branch
+  would have matched. **What to do:** define every `$ref` your schema uses in the
+  same document, and raise `maxEvaluationDepth` for documents nested that deep.
+- **`$ref` resolved to what every JavaScript object inherits:** `#/$defs/constructor`
+  accepted everything. It is unresolvable now, unless you define it.
 - **`CHANGELOG.md` is now in the published tarball.** `files` did not whitelist it, so npm never shipped it — and this package puts breaking changes in MINOR releases and tells you in the README to read the entry before taking one. The instruction existed for the author, who has the file, and not for the consumer, who is the only one being instructed. Nothing for you to do; the file simply arrives from this release on.
 - Dropped `docs` from `files`: it was declared and never existed, so the package claimed to ship it and did not.
 

@@ -31,18 +31,31 @@ the npm name is published. Find it then with `search-backend-packages`
 ```ts
 import { compile, validate } from "@particle-academy/fancy-schema";
 
-validate(schema, value)   // -> { valid, errors }
-compile(schema)           // -> (value) => { valid, errors }; reuse it across documents
+validate(schema, value, limits?)   // -> { valid, errors }
+compile(schema, limits?)           // -> (value) => { valid, errors }; reuse it across documents
+// limits: { maxSteps = 1_000_000, maxEvaluationDepth = 256 }
 ```
 
 Each `ValidationError` carries `instancePath` (RFC 6901 pointer to the failing
 value), `schemaPath` (pointer to the rejecting keyword), `keyword`, `message`
 and an optional `detail` (the missing key, the unexpected property, the count).
+An error with a `code` means the evaluation stopped before it had an answer
+(`evaluation_budget_exceeded`, `max_depth_exceeded`, `not_json_value`,
+`number_not_exact`, `unresolvable_ref`). The document is still invalid.
 
 Supported keywords are listed in the README under "What it supports".
 
 ## Traps
 
+- **A malformed schema throws `SchemaError`** from `compile` and `validate`, with
+  every problem in `problems`. Catch it if schemas come from users.
+- **`schemas.map(compile)` throws:** the index lands in `limits`. Write
+  `schemas.map((s) => compile(s))`.
+- **Integers past 2^53 are rounded by `JSON.parse`.** A document number equal to a
+  bound, `const` or `enum` value out there is invalid (`number_not_exact`), because
+  it may have been written differently. Carry 64-bit ids as strings.
+- **`undefined`, `NaN` and bigints are invalid** where a schema looks at them. Leave a
+  key out rather than setting it to `undefined`.
 - **An unresolvable `$ref` fails validation.** It is never skipped.
 - **Unknown keywords are ignored**, never failed (`$schema`, `$id`, `title`,
   any vocabulary not implemented).

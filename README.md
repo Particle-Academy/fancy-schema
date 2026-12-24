@@ -90,9 +90,34 @@ with `integer` distinct from `number`) · `required` · `properties` ·
 `additionalProperties` · `items`, `minItems`, `maxItems`, `uniqueItems` ·
 `minLength`, `maxLength`, `pattern` · `minimum`, `maximum`,
 `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` · `enum`, `const` ·
-`allOf`, `anyOf`, `oneOf`, `not` · `if` / `then` / `else` · boolean schemas.
+`allOf`, `anyOf`, `oneOf`, `not` · `if` / `then` / `else` · boolean schemas ·
+`patternProperties`, `propertyNames`, `minProperties`, `maxProperties`.
 
 ## Decisions worth knowing before you rely on it
+
+**A malformed schema is refused.** `compile()` checks the value of every keyword it
+evaluates and throws a `SchemaError` that lists every problem with its pointer.
+`{"minimum": 5, "exclusiveMinimum": true}` is the draft-4 form, and guessing at it
+would drop the bound its author meant.
+
+**An evaluation that cannot finish makes the document invalid.** It has a budget
+(`maxSteps`) and a depth (`maxEvaluationDepth`). Reaching either ends the whole
+evaluation, never just one branch: under `not`, a branch that failed is a pass.
+The last error then carries a `code`. The budget counts subschemas, so it does not
+bound a slow regular expression or a very long `enum`: do not take a `pattern` from
+people you do not trust.
+
+**Numbers are what `JSON.parse` made of them.** Integers are exact up to 2^53 - 1.
+Past that, `JSON.parse` has rounded them before this package sees them:
+
+- numbers that still differ are compared correctly, because rounding keeps order;
+- numbers that come out EQUAL may have been written differently, so a bound,
+  `const`, `enum`, `uniqueItems` or `multipleOf` that turns on it cannot be decided.
+  The document is invalid, with the code `number_not_exact`;
+- a fraction with more digits than a double holds (about 16) is rounded with no
+  sign of it. `5.00000000000000000001` is 5 here, and `type: "integer"` accepts it.
+
+Carry 64-bit ids and exact decimals as strings.
 
 **An unresolvable `$ref` FAILS.** It is not skipped. A validator that treats a
 missing `$ref` as "nothing to check here" reports every document as valid —
@@ -139,8 +164,20 @@ numbers.
 ## API
 
 ```ts
-validate(schema: Schema, value: unknown): ValidationResult
-compile(schema: Schema): (value: unknown) => ValidationResult
+validate(schema: Schema, value: unknown, limits?: Limits): ValidationResult
+compile(schema: Schema, limits?: Limits): (value: unknown) => ValidationResult
+// both throw SchemaError when the schema is malformed
+
+interface Limits {
+  maxSteps?: number;            // subschema evaluations per document, default 1,000,000
+  maxEvaluationDepth?: number;  // default 256
+}
+
+class SchemaError extends Error {
+  reason: "invalid_keyword_value" | "not_json_value" | "schema_too_deep";
+  pointer: string;              // the first problem's
+  problems: { reason; pointer; message }[];
+}
 
 interface ValidationResult { valid: boolean; errors: ValidationError[] }
 
@@ -150,6 +187,9 @@ interface ValidationError {
   keyword: string;
   message: string;
   detail?: string;       // the missing key, the unexpected property, the count
+  code?: StopCode;       // only when the evaluation stopped before it had an answer:
+                         // evaluation_budget_exceeded | max_depth_exceeded |
+                         // not_json_value | number_not_exact | unresolvable_ref
 }
 ```
 
