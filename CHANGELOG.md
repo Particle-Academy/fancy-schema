@@ -13,6 +13,9 @@ upgrading.
 
 ## [0.3.0] - 2026-12-26
 
+The first version on npm. If you installed from the GitHub tag, install
+`@particle-academy/fancy-schema` instead.
+
 This release makes the validator fail closed. A well-formed schema compiles and
 judges ordinary JSON documents as it did, except where listed under BREAKING.
 

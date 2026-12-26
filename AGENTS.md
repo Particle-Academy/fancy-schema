@@ -10,12 +10,6 @@ is, is in [README.md](./README.md). Notes for working ON this repo's code are in
 npm install @particle-academy/fancy-schema
 ```
 
-The scoped npm name is not published yet. Until it is, install from the git tag:
-
-```bash
-npm install github:Particle-Academy/fancy-schema#v0.2.1
-```
-
 - **Node:** `>=22`. No runtime dependencies.
 - ESM and CJS builds; types included.
 
