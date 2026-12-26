@@ -11,6 +11,8 @@ upgrading.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
 This release makes the validator fail closed. A well-formed schema compiles and
 judges ordinary JSON documents as it did, except where listed under BREAKING.
 
